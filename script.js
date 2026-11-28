@@ -145,49 +145,70 @@
       .catch(err => { status.innerText = "❌ Errore di rete"; });
     }
 
-    async function estraiFortunato() {
-      const status = document.getElementById('status');
-
-      if (!inizializzazioneCompletata) { status.innerText = "Attendere inizializzazione..."; return; }
-      
-      const vincitore = document.getElementById('vincitore');
-      status.innerText = "🎲 Estrazione in corso...";
-      vincitore.innerText = "";
-      
-      try {
-        if (presentiOggi.length === 0) {
-          await caricaLista();
-          if (presentiOggi.length === 0) { status.innerText = "⚠️ Nessuna presenza oggi!"; return; }
-        }
-        
-        let conteggio = 0;
-        const intervallo = setInterval(() => {
-          const casuale = presentiOggi[Math.floor(Math.random() * presentiOggi.length)];
-          vincitore.innerText = casuale;
-          conteggio++;
-          if (conteggio > 20) {
-            clearInterval(intervallo);
-            const vincitoreFinale = presentiOggi[Math.floor(Math.random() * presentiOggi.length)];
-            vincitore.innerText = "🏆 " + vincitoreFinale;
-            status.innerText = "✅ Estratto da " + presentiOggi.length + " presenze!";
-            
-            fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({nomeVincitore: vincitoreFinale}) })
-            .then(response => response.json())
-            .then(data => {
-              if (data.status === "duplicato") {
-                status.innerText = "⚠️ Estrazione già fatta oggi!";
-                document.getElementById('btnEstrai').disabled = true;
-                checkStatoGiornata(); 
-              } else {
-                status.innerText += " (Salvato!)";
-                document.getElementById('btnEstrai').disabled = true;
-                estrazioneFattaOggi = true;
-              }
-            });
-          }
-        }, 100);
-      } catch (error) { status.innerText = "❌ Errore: " + error.message; }
+/**
+ * Estrae casualmente un nome tra i presenti che rispettano i criteri.
+ * L'estrazione avviene "dietro le quinte" tra i papabili,
+ * ma l'utente vede solo il totale dei presenti (nessuno sa dei filtri).
+ */
+async function estraiFortunato() {
+  const status = document.getElementById('status');
+  const vincitore = document.getElementById('vincitore');
+  
+  if (!inizializzazioneCompletata) { 
+    status.innerText = "Attendere inizializzazione..."; 
+    return; 
+  }
+  
+  status.innerText = "🎲 Estrazione in corso...";
+  vincitore.innerText = "";
+  
+  try {
+    // Chiama il backend per ottenere la lista dei presenti eleggibili
+    const response = await fetch(SCRIPT_URL + "?action=listaEleggibili");
+    const eleggibili = await response.json();
+    
+    // Se la lista è vuota, nessuno può partecipare (caso estremo)
+    if (eleggibili.length === 0) {
+      status.innerText = "⚠️ Nessun partecipante eleggibile!";
+      return;
     }
+    
+    // Effetto roulette: mostra 20 nomi casuali dalla lista eleggibili
+    let conteggio = 0;
+    const intervallo = setInterval(() => {
+      const casuale = eleggibili[Math.floor(Math.random() * eleggibili.length)];
+      vincitore.innerText = casuale;
+      conteggio++;
+      
+      // Dopo 20 iterazioni, ferma la roulette e mostra il vincitore finale
+      if (conteggio > 20) {
+        clearInterval(intervallo);
+        const vincitoreFinale = eleggibili[Math.floor(Math.random() * eleggibili.length)];
+        vincitore.innerText = "🏆 " + vincitoreFinale;
+        status.innerText = "✅ Estrazione completata!";
+        
+        // Salva il vincitore su Google Sheets
+        fetch(SCRIPT_URL, { 
+          method: 'POST', 
+          body: JSON.stringify({nomeVincitore: vincitoreFinale}) 
+        })
+        .then(response => response.json())
+        .then(data => {
+          if (data.status === "duplicato") {
+            status.innerText = "⚠️ Estrazione già fatta oggi!";
+            document.getElementById('btnEstrai').disabled = true;
+            checkStatoGiornata(); 
+          } else {
+            document.getElementById('btnEstrai').disabled = true;
+            estrazioneFattaOggi = true;
+          }
+        });
+      }
+    }, 100);
+  } catch (error) { 
+    status.innerText = "❌ Errore: " + error.message; 
+  }
+}
 
     async function archiviaGiornata() {
       const status = document.getElementById('status');
